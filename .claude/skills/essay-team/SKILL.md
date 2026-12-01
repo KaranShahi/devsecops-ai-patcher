@@ -29,4 +29,4 @@ After approval, run the `essay-writer` agent. It saves `essay-draft.md`. Report 
 When the student says they've edited the draft, run the `marker` agent on it. Show the mark, grade and where marks were lost. Don't rewrite the essay yourself.
 
 ## Step 6: Repeat
-Whenever the student says "mark again", run the `marker` agent again on the current draft. Repeat until the mark is 70+ (a first). Then say so and stop.
+Whenever the student says "mark again", run the `marker` agent again on the current draft. The target is at least 90% on EVERY criterion (the top band, 95 or 100 on categorical schemes), not just an overall first. Repeat until every criterion meets it, then say so and stop. If a criterion can't reach it (for example the process mark), say why.
