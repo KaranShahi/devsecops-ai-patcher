@@ -15,7 +15,7 @@ Read the essay question, mark scheme and any example essays in the folder. If th
 ## Step 2: Sources
 1. Run the `source-finder` agent. It saves `sources.md`.
 2. Run the `source-checker` agent. It saves `checked-sources.md`.
-Report how many sources were verified and removed. If fewer than 8 are verified, say so and ask whether to run source-finder again.
+Report how many sources were verified and removed. If fewer than 20 are verified, say so and ask whether to run source-finder again.
 
 ## Step 3: Plan, then STOP
 Write `<folder>/plan.md`: a section-by-section plan matched to the mark scheme. For each section give the heading, target word count, which criterion it earns marks on, the argument or point, and which VERIFIED sources it will use. Use only VERIFIED sources. Make the word counts total the required length.
