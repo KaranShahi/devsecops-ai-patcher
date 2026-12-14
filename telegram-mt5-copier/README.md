@@ -58,6 +58,12 @@ one message is logged and skipped rather than stopping the bot. Configuration er
 login when there is no terminal to ask for the code, netting account) exit with code 78 and `run.bat` does **not**
 restart on it; run `python main.py` once by hand to create the Telegram session file first.
 
+## Telegram alerts
+With `NOTIFY=true` (default) the bot messages your own **Saved Messages** chat: when it starts/stops, when a trade is
+placed, partly placed or rejected (with the broker's reason), when an update (breakeven / close) is processed,
+and on errors. Alerts are sent after the order, never before. Set `NOTIFY_CHAT` to send them to another chat.
+It can't tell you if the PC loses power or internet (nothing is running to send it).
+
 ## Management updates
 - `move SL to breakeven` / `set BE` / `break-even` → SL moves to each position's entry price, only if the
   trade is already in profit and the SL isn't already there.

@@ -3,6 +3,7 @@ import asyncio
 import logging
 import time
 
+import notify as fmt
 from guards import BoundedSeen, ContentDedup, SignalState
 from signal_parser import Signal, parse_layer, parse_signal, parse_update
 
@@ -10,8 +11,9 @@ log = logging.getLogger("router")
 
 
 class Router:
-    def __init__(self, ex, cfg: dict, clock=time.time):
+    def __init__(self, ex, cfg: dict, clock=time.time, notify=None):
         self.ex, self.cfg, self.clock = ex, cfg, clock
+        self.notify = notify   # async fn(text); alerts go to the user's own Telegram chat
         self.seen = BoundedSeen(5000)
         self.dedup = ContentDedup(cfg.get("dedup_ttl", 120), clock)
         self.state = SignalState(cfg.get("layer_base_max_age_min", 720) * 60, clock)
@@ -19,6 +21,19 @@ class Router:
     async def _run(self, fn, *args):
         # every MT5 call goes through the executor's single worker thread (serialised)
         return await asyncio.get_running_loop().run_in_executor(getattr(self.ex, "pool", None), fn, *args)
+
+    async def alert(self, text: str):
+        """Send an alert; never lets a notification problem affect trading."""
+        if not self.notify or not self.cfg.get("notify", True):
+            return
+        try:
+            await asyncio.wait_for(self.notify(text), 10)
+        except Exception as e:
+            log.warning("Could not send Telegram alert: %s", e)
+
+    def _lot_note(self) -> str:
+        c = self.cfg
+        return f"{c.get('fixed_lot', 0.01):g} per order" if c.get("use_fixed_lot") else "sized from risk %"
 
     def _placed(self, results) -> int:
         return self.ex.count_ok(results)
@@ -45,6 +60,7 @@ class Router:
             else:
                 self.dedup.release(key)   # nothing was placed: a repost may legitimately retry
             log.info("Executed %d order(s) in %.0f ms (message age %.1fs)", placed, (time.perf_counter() - t0) * 1000, age)
+            await self.alert(fmt.fmt_signal(sig, results, self.ex.count_ok, getattr(self.ex, "dry", False), self._lot_note()))
             return
         upd = parse_update(text)
         if upd:
@@ -57,6 +73,7 @@ class Router:
                             upd.action, symbol, c.get("layer_base_max_age_min", 720))
                 return
             await self._run(self.ex.apply_update, upd, symbol)
+            await self.alert(fmt.fmt_update(upd.action, symbol, getattr(self.ex, "dry", False)))
             return
         log.info("Ignored: %r", (text or "")[:60])
 
@@ -87,6 +104,8 @@ class Router:
             ok += 1 if self._placed(res) else 0
         if ok:
             log.info("Layered %s %s: %d of %d entries placed (%s)", side, symbol, ok, len(prices), prices)
+            await self.alert(fmt.fmt_layer(side, symbol, prices, ok, getattr(self.ex, "dry", False)))
         else:
             self.dedup.release(key)
             log.warning("Layer %s %s at %s: no orders were placed", side, symbol, prices)
+            await self.alert(fmt.fmt_layer(side, symbol, prices, 0, getattr(self.ex, "dry", False)))

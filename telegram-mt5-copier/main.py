@@ -37,8 +37,14 @@ async def main():
         raise ConfigError("TG_API_ID must be a number")
     api_hash = _need("TG_API_HASH")
     ex = Executor(cfg)
-    router = Router(ex, cfg)
     client = TelegramClient(SESSION, api_id, api_hash, connection_retries=None, retry_delay=2, auto_reconnect=True)
+    chat = cfg["notify_chat"]
+    chat = int(chat) if chat.lstrip("-").isdigit() else chat   # "me" = your Saved Messages
+
+    async def notify_fn(text):
+        await client.send_message(chat, text)
+
+    router = Router(ex, cfg, notify=notify_fn)
 
     @client.on(events.NewMessage(chats=cfg["channels"]))
     async def handler(ev):
@@ -47,6 +53,7 @@ async def main():
                                  ev.message.date.timestamp())
         except Exception:
             log.exception("Failed handling message %s", getattr(ev.message, 'id', '?'))
+            await router.alert("ERROR while handling a channel message - it may not have been traded. See trades.log.")
 
     interactive = cfg["interactive_login"]
     interactive = sys.stdin is not None and sys.stdin.isatty() if interactive == "auto" else interactive == "true"
@@ -58,7 +65,12 @@ async def main():
                               "TG_INTERACTIVE_LOGIN=true).")
         await client.start()  # first run asks for phone + login code
     log.info("Listening on %s | DRY_RUN=%s", cfg["channels"], cfg["dry_run"])
-    await client.run_until_disconnected()
+    from notify import fmt_start
+    await router.alert(fmt_start(cfg["channels"], cfg["dry_run"]))
+    try:
+        await client.run_until_disconnected()
+    finally:
+        await router.alert("Copier stopped. Signals are NOT being copied until you start it again.")
 
 
 if __name__ == "__main__":

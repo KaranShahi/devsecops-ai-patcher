@@ -35,6 +35,8 @@ def load_config(env=None) -> dict:
     exact = flag("COPY_EXACT", "true") != "false"
     cfg = {
         "copy_exact": exact,
+        "notify": flag("NOTIFY", "true") != "false",
+        "notify_chat": (env.get("NOTIFY_CHAT") or "me").strip() or "me",
         "dry_run": flag("DRY_RUN", "true") != "false",
         "require_sl": flag("REQUIRE_SL", "true") != "false",
         "use_fixed_lot": flag("USE_FIXED_LOT", "true") != "false",   # true: FIXED_LOT per order, no risk sizing
