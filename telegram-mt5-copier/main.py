@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from telethon import TelegramClient, events
 
 from executor import Executor
-from signal_parser import parse_signal
+from signal_parser import parse_signal, parse_update
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
@@ -33,6 +33,8 @@ async def main():
     ex = Executor(CFG)
     client = TelegramClient("tg_session", int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
     seen = set()
+    sym_by_msg = {}   # signal message id -> symbol, so replies like 'close half' find their trade
+    last = {"symbol": None}
 
     @client.on(events.NewMessage(chats=CHANNELS))
     async def handler(ev):
@@ -40,14 +42,24 @@ async def main():
         if age > MAX_AGE or ev.message.id in seen:
             return
         seen.add(ev.message.id)
+        loop = asyncio.get_running_loop()
         sig = parse_signal(ev.raw_text)
-        if not sig:
-            log.info("Ignored: %r", (ev.raw_text or "")[:60])
+        if sig:
+            sym_by_msg[ev.message.id] = last["symbol"] = sig.symbol
+            t0 = time.perf_counter()
+            # MT5 calls are blocking; run off the event loop
+            await loop.run_in_executor(None, ex.execute, sig)
+            log.info("Executed in %.0f ms (message age %.1fs)", (time.perf_counter() - t0) * 1000, age)
             return
-        t0 = time.perf_counter()
-        # MT5 calls are blocking; run off the event loop
-        await asyncio.get_running_loop().run_in_executor(None, ex.execute, sig)
-        log.info("Executed in %.0f ms (message age %.1fs)", (time.perf_counter() - t0) * 1000, age)
+        upd = parse_update(ev.raw_text)
+        if upd:
+            symbol = upd.symbol or sym_by_msg.get(ev.message.reply_to_msg_id) or last["symbol"]
+            if not symbol:
+                log.warning("Update %s but no known symbol, ignored", upd.action)
+                return
+            await loop.run_in_executor(None, ex.apply_update, upd, symbol)
+            return
+        log.info("Ignored: %r", (ev.raw_text or "")[:60])
 
     await client.start()  # first run asks for phone + login code
     log.info("Listening on %s | DRY_RUN=%s", CHANNELS, CFG["dry_run"])

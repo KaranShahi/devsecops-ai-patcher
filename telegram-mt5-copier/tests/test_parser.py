@@ -27,3 +27,22 @@ def test_range_entry_six_tps():
     assert (s.symbol, s.side, s.order_kind) == ("XAUUSD", "BUY", "MARKET")
     assert (s.entry, s.entry2, s.sl) == (3695, 3688, 3670)
     assert s.tps == [3700, 3706, 3719, 3734, 3750, 3770]
+
+
+from signal_parser import parse_update
+
+
+def test_updates():
+    assert parse_update("Move SL to breakeven").action == "BREAKEVEN"
+    assert parse_update("XAUUSD move sl to BE").symbol == "XAUUSD"
+    assert parse_update("Set break-even now").action == "BREAKEVEN"
+    u = parse_update("Close half")
+    assert (u.action, u.fraction) == ("CLOSE_PARTIAL", 0.5)
+    assert parse_update("take partial profits on gold").symbol == "XAUUSD"
+    assert parse_update("close 30%").fraction == 0.3
+
+
+def test_updates_ignore_chatter_and_signals():
+    assert parse_update("This is going to be a great week") is None
+    assert parse_update("Tp1 hit, nice one") is None
+    assert parse_update("buy xauusd 3695-3688 Tp 3700 Sl 3670") is None

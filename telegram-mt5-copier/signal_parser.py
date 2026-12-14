@@ -77,3 +77,28 @@ def parse_signal(text: str) -> Optional[Signal]:
         if any((side == "BUY" and tp <= hi) or (side == "SELL" and tp >= lo) for tp in tps):
             return None
     return Signal(symbol, side, entry, kind, sl, tps, entry2=entry2)
+
+
+@dataclass
+class Update:
+    action: str                    # BREAKEVEN | CLOSE_PARTIAL
+    symbol: Optional[str] = None   # None => the symbol of the replied-to / latest signal
+    fraction: float = 0.5          # for CLOSE_PARTIAL
+
+
+def parse_update(text: str) -> Optional[Update]:
+    """Recognise management messages: 'move SL to breakeven', 'close half'. Never matches a new signal."""
+    if not text or parse_signal(text):
+        return None
+    t = text.upper()
+    if re.search(r"\b(?:BUY|SELL)\b", t) and _find_symbol(t) and re.search(NUM, t):
+        return None  # looks like a (malformed) new signal, not an update
+    symbol = _find_symbol(t)
+    pct = re.search(r"\bCLOSE\s+" + NUM + r"\s*%", t)
+    if pct and 0 < _f(pct.group(1)) < 100:
+        return Update("CLOSE_PARTIAL", symbol, _f(pct.group(1)) / 100)
+    if re.search(r"\bCLOSE\s+(?:HALF|1/2)\b|\bHALF\s+(?:CLOSE|OFF|OUT)\b|\b(?:TAKE|BOOK|SECURE)\s+(?:HALF|PARTIAL)\b|\bPARTIAL(?:S|LY)?\b", t):
+        return Update("CLOSE_PARTIAL", symbol, 0.5)
+    if re.search(r"BREAK\s*-?\s*EVEN|\bBE\b", t) and re.search(r"\b(?:SL|STOP|MOVE|SET|SECURE)", t):
+        return Update("BREAKEVEN", symbol)
+    return None

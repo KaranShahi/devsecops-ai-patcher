@@ -15,6 +15,14 @@ trade on MetaTrader 5. Typical latency from message to order is well under a sec
 Stale-message filter, duplicate filter, SL/TP-side sanity check, slippage guard vs. signal entry,
 max lot, max open trades, risk-% sizing from SL. Unparseable messages are ignored, never guessed.
 
+## Management updates
+- `move SL to breakeven` / `set BE` / `break-even` → SL moves to each position's entry price, only if the
+  trade is already in profit and the SL isn't already there.
+- `close half` / `close 50%` / `take partial` → closes that fraction of the total volume. Positions with
+  the nearest TP close first; it never leaves a sub-minimum remainder.
+- Only positions opened by this tool (magic number) are touched. The target symbol comes from the message,
+  else the signal it replies to, else the latest signal. Anything unrecognised is ignored.
+
 ## Notes
 - Signal formats vary by provider; edit `signal_parser.py` and add a test in `tests/` for yours.
 - Never commit `.env` or `*.session` (git-ignored) — the session file is full access to your Telegram account.
