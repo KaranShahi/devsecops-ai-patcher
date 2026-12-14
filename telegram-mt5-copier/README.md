@@ -7,20 +7,45 @@ trade on MetaTrader 5. Typical latency from message to order is well under a sec
 1. **Windows machine/VPS** with MT5 installed and logged in (the `MetaTrader5` Python package is Windows-only).
 2. `pip install -r requirements.txt`
 3. Get `TG_API_ID`/`TG_API_HASH` at https://my.telegram.org. Copy `.env.example` → `.env` and fill in.
+   Keep comments in `.env` on their own lines (text after a value becomes part of the value; values are
+   whitespace-stripped). `TG_CHANNELS` is comma separated: `@username` or a numeric ID — channel/supergroup
+   numeric IDs need the `-100` prefix (e.g. `-1001234567890`).
 4. `python main.py` — first run asks for your phone + login code. **Run with `DRY_RUN=true` first**
    and check `trades.log` parses your provider's format correctly.
 5. Set `DRY_RUN=false` — trade on a **demo account first**.
 
+## What counts as a signal
+BUY/SELL next to a symbol (`buy xauusd ...`, `xauusd sell limit ...`; also `NAS100`, `US30`, `EURUSD.m`),
+plus a **stop loss** (set `REQUIRE_SL=false` to allow none) and at least one TP, an explicit entry price or `NOW`.
+`LIMIT` / `STOP` anywhere in the message makes it a pending order and then needs an entry price; otherwise it is
+ignored (never turned into a market trade). Messages that talk about results ("TP1 hit", "cancel", "closed",
+"+30 pips", "profit", "booked", "running", "done", "target reached") are never signals. Numbers may be `3,695`;
+TPs may be `TP: 3700/3710/3720`.
+
 ## Safety built in
-Stale-message filter, duplicate filter, SL/TP-side sanity check, slippage guard vs. signal entry,
-max lot, max open trades, risk-% sizing from SL. Unparseable messages are ignored, never guessed.
+Stale-message filter, duplicate filter (per chat + message id, and the same signal content within
+`DEDUP_TTL_SEC`, default 120 s), SL/TP-side sanity check (also against the live price), broker stops-level check,
+entry-zone guard (`ENTRY_TOLERANCE_POINTS` plus the current spread), max lot, max open trades, risk-% sizing from SL,
+and a min-lot risk guard: if the broker's minimum lot would risk more than `MAX_RISK_MULTIPLE` x (default 2) the target
+risk, the trade is skipped and logged. Prices are rounded to the symbol's tick size. Volume maths uses the symbol's
+`volume_step` (0.001 works). Unparseable messages are ignored, never guessed.
+
+- `MAX_OPEN_TRADES` (default 30) counts **legs**: this tool's open positions (magic number) plus its pending orders,
+  plus the orders about to be sent. A 6-TP signal is 6.
+- The account must be **hedging**; on a netting account the tool refuses to start (positions would merge).
+- The terminal's "Algo Trading" button must be on, otherwise orders are skipped with a clear error.
+- All MT5 calls run on one worker thread, so concurrent Telegram messages cannot interleave MT5 calls or race the
+  max-open check. Symbol info is cached for a few seconds and the connection is checked at most every 5 s.
+- Each signal entry's orders carry the comment `tg-<id>`, which is how `close worst` groups legs.
 
 ## Running it unattended (24/7)
 Run on a Windows VPS so it stays up when your PC is off. `run.bat` restarts the bot if it exits.
 To start on boot: Task Scheduler → Create Task → *Run whether user is logged on or not*, trigger
 *At startup*, action = `run.bat`. Make sure MT5 starts on boot too (Startup folder) with
 "Allow algorithmic trading" enabled. Telegram and MT5 reconnects are automatic, and an error on
-one message is logged and skipped rather than stopping the bot.
+one message is logged and skipped rather than stopping the bot. Configuration errors (bad `.env`, no saved Telegram
+login when there is no terminal to ask for the code, netting account) exit with code 78 and `run.bat` does **not**
+restart on it; run `python main.py` once by hand to create the Telegram session file first.
 
 ## Management updates
 - `move SL to breakeven` / `set BE` / `break-even` → SL moves to each position's entry price, only if the
@@ -31,6 +56,10 @@ one message is logged and skipped rather than stopping the bot.
   (all TP-split orders at that entry price); if the message also says breakeven, the SL on the remaining
   positions moves to entry. It needs 2+ distinct entries (e.g. after layering) so it can never close a
   single-entry trade outright.
+- Updates only apply when a signal for that symbol was actually executed within `LAYER_BASE_MAX_AGE_MIN`
+  (default 720). Future/conditional wording ("remember to move SL to BE when TP1 hits", "if", "once", "will",
+  "after") is not treated as a command.
+- `close worst` groups legs by their `tg-<id>` comment (untagged positions are clustered within a few points).
 - Only positions opened by this tool (magic number) are touched. The target symbol comes from the message,
   else the signal it replies to, else the latest signal. Anything unrecognised is ignored.
 
@@ -39,7 +68,8 @@ one message is logged and skipped rather than stopping the bot.
 the SL and TPs of the latest signal on that symbol (or use the ones in the message). Safeguards: needs an earlier
 signal, side must match it, levels beyond the SL are rejected, max `MAX_LAYERS`, each layer risks only
 `LAYER_RISK_PERCENT`, and unfilled layers auto-cancel after `LAYER_EXPIRY_HOURS`. A layer is never executed
-as a market trade.
+as a market trade. Layers inherit only a signal that was really placed (at least one order accepted) within
+`LAYER_BASE_MAX_AGE_MIN`; "Layered" is only logged when orders were accepted.
 
 ## Notes
 - Signal formats vary by provider; edit `signal_parser.py` and add a test in `tests/` for yours.
