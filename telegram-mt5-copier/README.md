@@ -27,6 +27,10 @@ one message is logged and skipped rather than stopping the bot.
   trade is already in profit and the SL isn't already there.
 - `close half` / `close 50%` / `take partial` → closes that fraction of the total volume. Positions with
   the nearest TP close first; it never leaves a sub-minimum remainder.
+- `close worst` (e.g. `Close worst now again go Breakeven`) → closes the entry that is furthest underwater
+  (all TP-split orders at that entry price); if the message also says breakeven, the SL on the remaining
+  positions moves to entry. It needs 2+ distinct entries (e.g. after layering) so it can never close a
+  single-entry trade outright.
 - Only positions opened by this tool (magic number) are touched. The target symbol comes from the message,
   else the signal it replies to, else the latest signal. Anything unrecognised is ignored.
 

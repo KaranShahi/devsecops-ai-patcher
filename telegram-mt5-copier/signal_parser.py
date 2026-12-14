@@ -86,6 +86,7 @@ class Update:
     action: str                    # BREAKEVEN | CLOSE_PARTIAL
     symbol: Optional[str] = None   # None => the symbol of the replied-to / latest signal
     fraction: float = 0.5          # for CLOSE_PARTIAL
+    then_breakeven: bool = False   # for CLOSE_WORST: also move the survivors' SL to entry
 
 
 def parse_update(text: str) -> Optional[Update]:
@@ -96,6 +97,9 @@ def parse_update(text: str) -> Optional[Update]:
     if re.search(r"\b(?:BUY|SELL)\b", t) and _find_symbol(t) and re.search(NUM, t):
         return None  # looks like a (malformed) new signal, not an update
     symbol = _find_symbol(t)
+    be = bool(re.search(r"BREAK\s*-?\s*EVEN|\bBE\b", t))
+    if re.search(r"\bCLOSE\s+(?:THE\s+|YOUR\s+)?(?:WORST|LOSING|LOSER|WEAKEST)|\b(?:WORST|LOSING)\s+(?:ONE\s+|TRADE\s+|ENTRY\s+)?(?:CLOSE|OUT)\b", t):
+        return Update("CLOSE_WORST", symbol, then_breakeven=be)
     pct = re.search(r"\bCLOSE\s+" + NUM + r"\s*%", t)
     if pct and 0 < _f(pct.group(1)) < 100:
         return Update("CLOSE_PARTIAL", symbol, _f(pct.group(1)) / 100)

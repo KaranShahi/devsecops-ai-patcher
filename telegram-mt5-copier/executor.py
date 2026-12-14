@@ -120,6 +120,8 @@ class Executor:
             self._breakeven(pos)
         elif upd.action == "CLOSE_PARTIAL":
             self._close_fraction(pos, upd.fraction)
+        elif upd.action == "CLOSE_WORST":
+            self._close_worst(pos, symbol, upd.then_breakeven)
 
     def _breakeven(self, positions):
         for p in positions:
@@ -134,6 +136,35 @@ class Executor:
             r = mt5.order_send({"action": mt5.TRADE_ACTION_SLTP, "position": p.ticket,
                                 "symbol": p.symbol, "sl": p.price_open, "tp": p.tp})
             log.info("BE #%s sl->%s: %s", p.ticket, p.price_open, r.retcode if r else mt5.last_error())
+
+    def _close(self, p, vol) -> bool:
+        buy = p.type == mt5.POSITION_TYPE_BUY
+        tick = mt5.symbol_info_tick(p.symbol)
+        r = mt5.order_send({"action": mt5.TRADE_ACTION_DEAL, "position": p.ticket, "symbol": p.symbol,
+                            "volume": vol, "type": mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY,
+                            "price": tick.bid if buy else tick.ask, "deviation": self.cfg["slippage"],
+                            "magic": MAGIC, "comment": "tg-copier close",
+                            "type_filling": mt5.ORDER_FILLING_IOC})
+        ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
+        log.info("%s close %s of #%s -> %s", "OK" if ok else "FAIL", vol, p.ticket,
+                 r.retcode if r else mt5.last_error())
+        return ok
+
+    def _close_worst(self, positions, symbol, then_be: bool):
+        """Close the entry that is furthest underwater (all TP-split orders sharing that entry price),
+        then optionally move the remaining positions' SL to breakeven. Needs 2+ distinct entries so a
+        single-entry trade is never closed entirely by this command."""
+        groups = {}
+        for p in positions:
+            groups.setdefault(round(p.price_open, 5), []).append(p)
+        if len(groups) < 2:
+            log.warning("CLOSE_WORST: only one entry open on %s, not closing the whole trade", symbol)
+            return
+        worst = min(groups.values(), key=lambda g: sum(p.profit for p in g) / sum(p.volume for p in g))
+        for p in worst:
+            self._close(p, p.volume)
+        if then_be:
+            self._breakeven(self._positions(symbol))
 
     def _close_fraction(self, positions, fraction: float):
         """Close `fraction` of the TOTAL volume. Positions with the nearest TP go first
@@ -152,14 +183,6 @@ class Executor:
                 vol = p.volume  # can't leave a sub-minimum remainder
             if vol > remaining + 1e-9 and vol != p.volume:
                 continue
-            tick = mt5.symbol_info_tick(p.symbol)
-            r = mt5.order_send({"action": mt5.TRADE_ACTION_DEAL, "position": p.ticket, "symbol": p.symbol,
-                                "volume": vol, "type": mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY,
-                                "price": tick.bid if buy else tick.ask, "deviation": self.cfg["slippage"],
-                                "magic": MAGIC, "comment": "tg-copier close",
-                                "type_filling": mt5.ORDER_FILLING_IOC})
-            ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE
-            log.info("%s close %s of #%s -> %s", "OK" if ok else "FAIL", vol, p.ticket,
-                     r.retcode if r else mt5.last_error())
+            ok = self._close(p, vol)
             if ok:
                 remaining = round(remaining - vol, 2)
