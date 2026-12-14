@@ -59,3 +59,9 @@ def test_layer_prices_and_not_a_signal():
     assert parse_layer("layer 3685 3680 sl 3670 tp 3700").sl == 3670
     assert parse_layer("layer 3685 sl 3670 tp 3700").prices == [3685]
     assert parse_layer("great week ahead") is None
+
+
+def test_sell_limit_multi_tp():
+    s = parse_signal("sell limit xauusd 3800\n\nTp 3780\nTp 3750\nTp 3730\nTp 3700\nTp 3650\n\nSl 3840")
+    assert (s.symbol, s.side, s.order_kind, s.entry, s.sl) == ("XAUUSD", "SELL", "LIMIT", 3800, 3840)
+    assert s.tps == [3780, 3750, 3730, 3700, 3650]
