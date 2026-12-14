@@ -203,3 +203,18 @@ def test_copy_exact_sends_everything_as_signalled():
     assert all(s["sl"] == 3800.0 for s in sent)
     res2, sent2, _ = run(sig)          # safety mode, same signal
     assert sent2 == []
+
+
+def test_fixed_lot_is_volume_of_each_order():
+    res, sent, _ = run(buy(tps=[float(x) for x in SIX]), use_fixed_lot=True, fixed_lot=0.01, risk_percent=50.0)
+    assert len(sent) == 6 and all(s["volume"] == 0.01 for s in sent)       # risk % ignored
+    res, sent, _ = run(buy(tps=[]), use_fixed_lot=True, fixed_lot=0.01)
+    assert len(sent) == 1 and sent[0]["volume"] == 0.01 and sent[0]["tp"] == 0.0
+    res, sent, _ = run(buy(), use_fixed_lot=True, fixed_lot=0.03)
+    assert [s["volume"] for s in sent] == [0.03, 0.03]
+
+
+def test_default_config_uses_fixed_001():
+    from config import load_config
+    c = load_config({})
+    assert c["use_fixed_lot"] is True and c["fixed_lot"] == 0.01

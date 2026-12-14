@@ -37,6 +37,7 @@ def load_config(env=None) -> dict:
         "copy_exact": exact,
         "dry_run": flag("DRY_RUN", "true") != "false",
         "require_sl": flag("REQUIRE_SL", "true") != "false",
+        "use_fixed_lot": flag("USE_FIXED_LOT", "true") != "false",   # true: FIXED_LOT per order, no risk sizing
         "risk_percent": _num(env, "RISK_PERCENT", 1),
         "fixed_lot": _num(env, "FIXED_LOT", 0.01),
         "max_lot": _num(env, "MAX_LOT", 1),

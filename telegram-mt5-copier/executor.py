@@ -255,18 +255,23 @@ class Executor:
         if sig.tps and not tps:
             log.warning("No usable TP left for %s, skipping", symbol)
             return []
-        lot = self._size(info, price, sl, risk_pct)
-        if lot is None:
-            return []
-        # one order per TP, volume split evenly; if the lot is too small to give every
-        # TP at least volume_min, use only the first TPs rather than oversizing the risk
         step, vmin = info.volume_step, info.volume_min
-        tps = tps or [0.0]
-        lot_units = floor_units(lot, step)
-        min_units = max(1, math.ceil(Decimal(str(vmin)) / Decimal(str(step)) - Decimal("1e-9")))
-        n = len(tps) if exact else max(1, min(len(tps), lot_units // min_units))   # exact: every TP gets an order
-        tps = tps[:n]
-        per = max(to_volume(lot_units // n, step), vmin)
+        if c.get("use_fixed_lot"):
+            # FIXED_LOT is the volume of EACH order (one order per TP), exactly as configured
+            tps = tps or [0.0]
+            per = max(to_volume(floor_units(min(c["fixed_lot"], c["max_lot"], info.volume_max), step), step), vmin)
+        else:
+            lot = self._size(info, price, sl, risk_pct)
+            if lot is None:
+                return []
+            # one order per TP, volume split evenly; if the lot is too small to give every
+            # TP at least volume_min, use only the first TPs rather than oversizing the risk
+            tps = tps or [0.0]
+            lot_units = floor_units(lot, step)
+            min_units = max(1, math.ceil(Decimal(str(vmin)) / Decimal(str(step)) - Decimal("1e-9")))
+            n = len(tps) if exact else max(1, min(len(tps), lot_units // min_units))   # exact: every TP gets an order
+            tps = tps[:n]
+            per = max(to_volume(lot_units // n, step), vmin)
         if not exact and self._open_count() + len(tps) > c["max_open"]:
             log.warning("Max open trades (%s) would be exceeded by %s new orders, skipping", c["max_open"], len(tps))
             return []

@@ -27,8 +27,11 @@ The bot does what the signal says and makes no trading decisions of its own: mar
 immediately (no entry-zone check), every TP gets an order, SL/TP/limit/stop prices are sent as written
 (the broker accepts or rejects them), signals without an SL are traded, and there is no trade-count cap,
 min-lot risk skip, layer cap or layer/update age limit. What it still does: recognise real signals (chatter
-like "TP1 hit" is not a signal), ignore the same message seen twice, and take lot size from `RISK_PERCENT` /
-`FIXED_LOT` because signals don't carry one. Set `COPY_EXACT=false` to bring the safety checks back.
+like "TP1 hit" is not a signal), ignore the same message seen twice, and use `FIXED_LOT` (0.01) for the volume of every order because signals don't carry one. Set `COPY_EXACT=false` to bring the safety checks back.
+
+## Lot size
+`USE_FIXED_LOT=true` (default): every order is `FIXED_LOT` (default 0.01). The bot opens one order per TP, so a
+6-TP signal = 6 x 0.01 = 0.06 total. Set `USE_FIXED_LOT=false` to size from `RISK_PERCENT` and the SL distance instead.
 
 ## Safety built in (when COPY_EXACT=false)
 Stale-message filter, duplicate filter (per chat + message id, and the same signal content within
