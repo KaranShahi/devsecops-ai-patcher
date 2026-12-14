@@ -15,6 +15,13 @@ trade on MetaTrader 5. Typical latency from message to order is well under a sec
 Stale-message filter, duplicate filter, SL/TP-side sanity check, slippage guard vs. signal entry,
 max lot, max open trades, risk-% sizing from SL. Unparseable messages are ignored, never guessed.
 
+## Running it unattended (24/7)
+Run on a Windows VPS so it stays up when your PC is off. `run.bat` restarts the bot if it exits.
+To start on boot: Task Scheduler → Create Task → *Run whether user is logged on or not*, trigger
+*At startup*, action = `run.bat`. Make sure MT5 starts on boot too (Startup folder) with
+"Allow algorithmic trading" enabled. Telegram and MT5 reconnects are automatic, and an error on
+one message is logged and skipped rather than stopping the bot.
+
 ## Management updates
 - `move SL to breakeven` / `set BE` / `break-even` → SL moves to each position's entry price, only if the
   trade is already in profit and the SL isn't already there.

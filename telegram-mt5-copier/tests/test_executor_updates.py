@@ -10,6 +10,7 @@ def fake_mt5(positions, bid=3705.0, ask=3705.3, vol_min=0.01):
     m = types.SimpleNamespace(
         POSITION_TYPE_BUY=0, TRADE_ACTION_SLTP=1, TRADE_ACTION_DEAL=2, ORDER_TYPE_BUY=0, ORDER_TYPE_SELL=1,
         ORDER_FILLING_IOC=1, TRADE_RETCODE_DONE=10009, last_error=lambda: None,
+        terminal_info=lambda: NS(connected=True),
         positions_get=lambda symbol=None: positions,
         symbol_info=lambda s: NS(volume_step=0.01, volume_min=vol_min),
         symbol_info_tick=lambda s: NS(bid=bid, ask=ask),

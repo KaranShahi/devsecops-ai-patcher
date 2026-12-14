@@ -35,12 +35,21 @@ class Executor:
         lot = max(sym_info.volume_min, min(lot, c["max_lot"], sym_info.volume_max))
         return round(int(lot / step) * step, 2)
 
+    def _ensure_connected(self):
+        if mt5.terminal_info() is None or not mt5.terminal_info().connected:
+            log.warning("MT5 disconnected, reinitialising")
+            mt5.shutdown()
+            if not mt5.initialize(login=int(os.environ["MT5_LOGIN"]), password=os.environ["MT5_PASSWORD"],
+                                  server=os.environ["MT5_SERVER"]):
+                raise RuntimeError(f"MT5 reconnect failed: {mt5.last_error()}")
+
     def execute(self, sig: Signal) -> list:
         c = self.cfg
         symbol = sig.symbol + c["suffix"]
         if self.dry:
             log.info("[DRY RUN] %s", sig)
             return []
+        self._ensure_connected()
         info = mt5.symbol_info(symbol)
         if info is None or not mt5.symbol_select(symbol, True):
             log.error("Symbol %s not available on this broker", symbol)
@@ -92,6 +101,7 @@ class Executor:
         if self.dry:
             log.info("[DRY RUN] %s %s", upd, symbol)
             return
+        self._ensure_connected()
         pos = self._positions(symbol)
         if not pos:
             log.warning("%s: no open copier positions on %s", upd.action, symbol)

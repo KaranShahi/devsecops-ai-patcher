@@ -30,14 +30,23 @@ CHANNELS = [int(c) if c.lstrip("-").isdigit() else c
 
 
 async def main():
+    if not CHANNELS:
+        raise SystemExit("Set TG_CHANNELS in .env (channel username or numeric ID)")
     ex = Executor(CFG)
-    client = TelegramClient("tg_session", int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"])
+    client = TelegramClient("tg_session", int(os.environ["TG_API_ID"]), os.environ["TG_API_HASH"],
+                            connection_retries=None, retry_delay=2, auto_reconnect=True)
     seen = set()
     sym_by_msg = {}   # signal message id -> symbol, so replies like 'close half' find their trade
     last = {"symbol": None}
 
     @client.on(events.NewMessage(chats=CHANNELS))
     async def handler(ev):
+        try:
+            await process(ev)
+        except Exception:
+            log.exception("Failed handling message %s", getattr(ev.message, 'id', '?'))
+
+    async def process(ev):
         age = time.time() - ev.message.date.timestamp()
         if age > MAX_AGE or ev.message.id in seen:
             return
