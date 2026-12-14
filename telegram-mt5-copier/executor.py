@@ -153,7 +153,7 @@ class Executor:
         units = floor_units(lot, step)
         if to_volume(units, step) < vmin:
             vol = vmin
-            if loss_per_lot > 0 and vol * loss_per_lot > c.get("max_risk_multiple", 2) * risk_money:
+            if loss_per_lot > 0 and not c.get("copy_exact") and vol * loss_per_lot > c.get("max_risk_multiple", 2) * risk_money:
                 log.warning("Skipping: minimum lot %s risks %.2f, more than %sx the target risk %.2f",
                             vol, vol * loss_per_lot, c.get("max_risk_multiple", 2), risk_money)
                 return None
@@ -198,6 +198,7 @@ class Executor:
 
     def _execute(self, sig, symbol, risk_pct, expiry_hours) -> list:
         c = self.cfg
+        exact = bool(c.get("copy_exact"))   # send what the signal says; the broker decides what is valid
         self._ensure_connected()
         if getattr(self._ti, "trade_allowed", True) is False:
             log.error("Algo trading is disabled in the MT5 terminal (enable the 'Algo Trading' button), skipping")
@@ -219,31 +220,33 @@ class Executor:
         market = sig.order_kind == "MARKET"
         point = getattr(info, "point", 0.01)
         price = mkt if market else self._norm(info, sig.entry)
-        if market and sig.entry is not None:
+        if market and sig.entry is not None and not exact:
             ends = [sig.entry] + ([sig.entry2] if sig.entry2 is not None else [])
             tol = c.get("entry_tol", 100) * point + (tick.ask - tick.bid)   # spread is part of the zone
             if not (min(ends) - tol <= mkt <= max(ends) + tol):
                 log.warning("Price %s outside signal entry zone %s (+/-%s), skipping", mkt, ends, tol)
                 return []
-        if sig.order_kind == "LIMIT" and ((buy and price >= tick.ask) or (not buy and price <= tick.bid)):
+        if not exact and sig.order_kind == "LIMIT" and ((buy and price >= tick.ask) or (not buy and price <= tick.bid)):
             log.warning("Limit %s is not on the passive side of market (%s/%s), skipping", price, tick.bid, tick.ask)
             return []
-        if sig.order_kind == "STOP" and ((buy and price <= tick.ask) or (not buy and price >= tick.bid)):
+        if not exact and sig.order_kind == "STOP" and ((buy and price <= tick.ask) or (not buy and price >= tick.bid)):
             log.warning("Stop %s is not beyond market (%s/%s), skipping", price, tick.bid, tick.ask)
             return []
         # SL / TP must sit on the right side of the real order price and respect the broker's stops level
         sl = self._norm(info, sig.sl) if sig.sl else None
         min_dist = getattr(info, "trade_stops_level", 0) * point
-        if sl is not None and ((buy and sl >= price) or (not buy and sl <= price)):
+        if not exact and sl is not None and ((buy and sl >= price) or (not buy and sl <= price)):
             log.warning("SL %s is on the wrong side of price %s, skipping", sl, price)
             return []
-        if sl is not None and abs(price - sl) < min_dist:
+        if not exact and sl is not None and abs(price - sl) < min_dist:
             log.warning("SL %s is closer than the broker stops level (%s) to %s, skipping", sl, min_dist, price)
             return []
         tps = []
         for tp in sig.tps:
             tp = self._norm(info, tp)
-            if (buy and tp <= price) or (not buy and tp >= price):
+            if exact:
+                tps.append(tp)
+            elif (buy and tp <= price) or (not buy and tp >= price):
                 log.warning("TP %s already passed / wrong side of price %s, dropped", tp, price)
             elif abs(tp - price) < min_dist:
                 log.warning("TP %s closer than the broker stops level (%s), dropped", tp, min_dist)
@@ -261,10 +264,10 @@ class Executor:
         tps = tps or [0.0]
         lot_units = floor_units(lot, step)
         min_units = max(1, math.ceil(Decimal(str(vmin)) / Decimal(str(step)) - Decimal("1e-9")))
-        n = max(1, min(len(tps), lot_units // min_units))
+        n = len(tps) if exact else max(1, min(len(tps), lot_units // min_units))   # exact: every TP gets an order
         tps = tps[:n]
         per = max(to_volume(lot_units // n, step), vmin)
-        if self._open_count() + len(tps) > c["max_open"]:
+        if not exact and self._open_count() + len(tps) > c["max_open"]:
             log.warning("Max open trades (%s) would be exceeded by %s new orders, skipping", c["max_open"], len(tps))
             return []
         tag = f"tg-{self._next_sid()}"

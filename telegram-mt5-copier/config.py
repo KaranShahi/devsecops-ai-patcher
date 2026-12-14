@@ -32,7 +32,9 @@ def parse_channels(raw: str) -> list:
 def load_config(env=None) -> dict:
     env = os.environ if env is None else env
     flag = lambda n, d: (env.get(n) if env.get(n) is not None else d).strip().lower()
-    return {
+    exact = flag("COPY_EXACT", "true") != "false"
+    cfg = {
+        "copy_exact": exact,
         "dry_run": flag("DRY_RUN", "true") != "false",
         "require_sl": flag("REQUIRE_SL", "true") != "false",
         "risk_percent": _num(env, "RISK_PERCENT", 1),
@@ -52,3 +54,10 @@ def load_config(env=None) -> dict:
         "channels": parse_channels(env.get("TG_CHANNELS", "")),
         "interactive_login": flag("TG_INTERACTIVE_LOGIN", "auto"),
     }
+    if exact:
+        # Do exactly what the signal says: no discretionary skips, caps or age limits. Position size still comes
+        # from RISK_PERCENT / FIXED_LOT because signals don't carry a lot size.
+        cfg["require_sl"] = False
+        cfg["max_layers"] = 10**6
+        cfg["layer_base_max_age_min"] = 60 * 24 * 30
+    return cfg

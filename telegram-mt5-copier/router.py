@@ -73,7 +73,7 @@ class Router:
             log.warning("Layer side %s differs from the open signal (%s), ignored", side, b.side)
             return
         prices = lay.prices[:c["max_layers"]]
-        if sl and any((side == "BUY" and sl >= px) or (side == "SELL" and sl <= px) for px in prices):
+        if not c.get("copy_exact") and sl and any((side == "BUY" and sl >= px) or (side == "SELL" and sl <= px) for px in prices):
             log.warning("Layer prices %s are beyond the SL %s, ignored", prices, sl)
             return
         key = ContentDedup.key("layer", symbol, side, tuple(prices), sl, tuple(tps))

@@ -22,7 +22,15 @@ ignored (never turned into a market trade). Messages that talk about results ("T
 "+30 pips", "profit", "booked", "running", "done", "target reached") are never signals. Numbers may be `3,695`;
 TPs may be `TP: 3700/3710/3720`.
 
-## Safety built in
+## Copy-exact mode (`COPY_EXACT=true`, the default)
+The bot does what the signal says and makes no trading decisions of its own: market signals execute
+immediately (no entry-zone check), every TP gets an order, SL/TP/limit/stop prices are sent as written
+(the broker accepts or rejects them), signals without an SL are traded, and there is no trade-count cap,
+min-lot risk skip, layer cap or layer/update age limit. What it still does: recognise real signals (chatter
+like "TP1 hit" is not a signal), ignore the same message seen twice, and take lot size from `RISK_PERCENT` /
+`FIXED_LOT` because signals don't carry one. Set `COPY_EXACT=false` to bring the safety checks back.
+
+## Safety built in (when COPY_EXACT=false)
 Stale-message filter, duplicate filter (per chat + message id, and the same signal content within
 `DEDUP_TTL_SEC`, default 120 s), SL/TP-side sanity check (also against the live price), broker stops-level check,
 entry-zone guard (`ENTRY_TOLERANCE_POINTS` plus the current spread), max lot, max open trades, risk-% sizing from SL,

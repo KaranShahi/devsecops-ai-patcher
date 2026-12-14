@@ -28,7 +28,7 @@ class Clock:
 
 def mk(ok=True):
     ex, clk = FakeEx(ok), Clock()
-    cfg = load_config({})
+    cfg = load_config({"COPY_EXACT": "false"})   # safety-check mode
     return Router(ex, cfg, clk), ex, clk
 
 
@@ -38,7 +38,7 @@ def send(r, clk, text, chat=1, mid=1, reply=None, age=0):
 
 # ---- config -------------------------------------------------------------------------------------
 def test_env_values_are_stripped_and_defaults():
-    cfg = load_config({"SYMBOL_SUFFIX": " .m \n", "RISK_PERCENT": " 2 ", "TG_CHANNELS": " -1001234 , @sig ,, 555 "})
+    cfg = load_config({"SYMBOL_SUFFIX": " .m \n", "RISK_PERCENT": " 2 ", "TG_CHANNELS": " -1001234 , @sig ,, 555 ", "COPY_EXACT": "false"})
     assert cfg["suffix"] == ".m" and cfg["risk_percent"] == 2.0
     assert cfg["channels"] == [-1001234, "@sig", 555]
     assert cfg["max_open"] == 30 and cfg["dry_run"] is True and cfg["require_sl"] is True
@@ -140,3 +140,10 @@ def test_reply_resolution_keyed_by_chat():
     st.record_executed(1, 10, Signal("XAUUSD", "BUY"))
     st.record_executed(2, 10, Signal("EURUSD", "BUY"))
     assert st.resolve_symbol(None, 1, 10) == "XAUUSD" and st.resolve_symbol(None, 2, 10) == "EURUSD"
+
+
+def test_copy_exact_is_default_and_lifts_limits():
+    cfg = load_config({})
+    assert cfg["copy_exact"] is True and cfg["require_sl"] is False
+    assert cfg["max_layers"] > 1000 and cfg["layer_base_max_age_min"] >= 60 * 24
+    assert load_config({"COPY_EXACT": "false"})["copy_exact"] is False

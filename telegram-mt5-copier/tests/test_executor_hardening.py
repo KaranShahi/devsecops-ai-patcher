@@ -192,3 +192,14 @@ def test_close_worst_untagged_clusters_by_tolerance():
     m, sent = make_mt5(positions=ps)
     make_ex(m).apply_update(Update("CLOSE_WORST"), "XAUUSD")
     assert sent == []
+
+
+def test_copy_exact_sends_everything_as_signalled():
+    # price (3705.3) is far outside the 3600-3601 "zone", SL is on the wrong side, TP 3700 is already
+    # behind price, and 6 TPs on a tiny lot: safety mode skips/drops all of this, exact mode sends it all.
+    sig = buy(entry=3600.0, entry2=3601.0, sl=3800.0, tps=[3700.0] + [3710.0, 3715.0, 3720.0, 3730.0, 3740.0])
+    res, sent, _ = run(sig, copy_exact=True, max_open=1)
+    assert len(sent) == 6 and sorted(s["tp"] for s in sent) == sorted(sig.tps)
+    assert all(s["sl"] == 3800.0 for s in sent)
+    res2, sent2, _ = run(sig)          # safety mode, same signal
+    assert sent2 == []
