@@ -60,3 +60,21 @@ def fmt_layer(side: str, symbol: str, prices, ok: int, dry: bool) -> str:
 def fmt_start(channels, dry: bool) -> str:
     return (f"Copier started. Listening on {len(channels)} channel(s).\n"
             f"Mode: {'DRY RUN - no trades will be placed' if dry else 'LIVE - trades WILL be placed'}")
+
+
+def fmt_completed(sig, summary: dict, dry: bool) -> str:
+    tps = ", ".join(_n(t) for t in sig.tps) or "none"
+    head = f"{sig.side} {sig.symbol} - the channel edited its message\nSL {_n(sig.sl) if sig.sl else 'none'} | TP {tps}"
+    if dry:
+        return f"DRY RUN (nothing traded)\nWould add the SL/TPs to the open trade: {head}"
+    lines = [f"TRADE COMPLETED: {head}"]
+    if not summary.get("found"):
+        return f"EDIT NOT APPLIED: {head}\nNo open order carries this signal's tag (already closed?)."
+    lines.append(f"SL/TP set on {summary.get('updated', 0)} existing order(s)")
+    if summary.get("opened"):
+        lines.append(f"{summary['opened']} extra order(s) opened for the remaining TPs")
+    if summary.get("extra_skipped"):
+        lines.append(f"{summary['extra_skipped']} extra TP order(s) NOT opened: price is outside the entry zone")
+    if summary.get("failed"):
+        lines.append(f"{summary['failed']} order(s) FAILED - check trades.log")
+    return "\n".join(lines)

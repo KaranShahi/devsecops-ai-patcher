@@ -31,6 +31,11 @@ class _Dry:
 DRY_RESULT = _Dry()
 
 
+class Results(list):
+    """order_send results of one signal; .tag is the comment shared by every order of that signal."""
+    tag = None
+
+
 # ---- volume maths (Decimal: no float truncation, any volume_step) -------------------------------
 def floor_units(x, step) -> int:
     """Whole `step`s in x, tolerant of float noise (0.30/3 -> 0.0999999 still gives 10 steps of 0.01)."""
@@ -196,7 +201,7 @@ class Executor:
         with self._lock:
             return self._execute(sig, symbol, risk_pct, expiry_hours)
 
-    def _execute(self, sig, symbol, risk_pct, expiry_hours) -> list:
+    def _execute(self, sig, symbol, risk_pct, expiry_hours, tag=None, force_zone=False) -> list:
         c = self.cfg
         exact = bool(c.get("copy_exact"))   # send what the signal says; the broker decides what is valid
         self._ensure_connected()
@@ -220,7 +225,7 @@ class Executor:
         market = sig.order_kind == "MARKET"
         point = getattr(info, "point", 0.01)
         price = mkt if market else self._norm(info, sig.entry)
-        if market and sig.entry is not None and not exact:
+        if market and sig.entry is not None and (not exact or force_zone):
             ends = [sig.entry] + ([sig.entry2] if sig.entry2 is not None else [])
             tol = c.get("entry_tol", 100) * point + (tick.ask - tick.bid)   # spread is part of the zone
             if not (min(ends) - tol <= mkt <= max(ends) + tol):
@@ -275,7 +280,7 @@ class Executor:
         if not exact and self._open_count() + len(tps) > c["max_open"]:
             log.warning("Max open trades (%s) would be exceeded by %s new orders, skipping", c["max_open"], len(tps))
             return []
-        tag = f"tg-{self._next_sid()}"
+        tag = tag or f"tg-{self._next_sid()}"
         fill = self._filling(info, market)
         results = []
         for tp in tps:   # back-to-back: everything above is prepared
@@ -290,7 +295,9 @@ class Executor:
             if r is None:
                 self._last_ok = float("-inf")   # force a connection check next time
             results.append(r)
-        return results
+        out = Results(results)
+        out.tag = tag
+        return out
 
     # ---- management updates -------------------------------------------------------------------
     def _positions(self, symbol: str):
@@ -407,3 +414,59 @@ class Executor:
                 continue
             if self._close(p, to_volume(u, step) if u != pu else p.volume):
                 remaining -= u
+
+    # ---- a signal message was edited to add its SL / TPs ---------------------------------------
+    def complete_trade(self, tag: str, sig: Signal) -> dict:
+        """The channel edited a message we already traded (typically adding SL + TPs). Set the SL and TPs on the
+        orders/positions that message opened (TP1 -> first order, TP2 -> second, ...). TPs that have no order yet
+        get new orders, but market legs are only opened while price is still inside the signal's entry zone."""
+        out = {"updated": 0, "opened": 0, "failed": 0, "found": 0, "extra_skipped": 0}
+        if self.dry:
+            log.info("[DRY RUN] complete %s with SL=%s TPs=%s", tag, sig.sl, sig.tps)
+            out["dry"] = True
+            return out
+        with self._lock:
+            self._ensure_connected()
+            symbol = sig.symbol + self.cfg["suffix"]
+            info = self._sym(symbol, select=True)
+            if info is None:
+                log.error("Symbol %s not available", symbol)
+                return out
+            pos = sorted((p for p in self._positions(sig.symbol) if p.comment == tag), key=lambda p: p.ticket)
+            orders = sorted((o for o in (mt5.orders_get(symbol=symbol) or [])
+                             if o.magic == MAGIC and o.comment == tag), key=lambda o: o.ticket)
+            items = [("pos", p) for p in pos] + [("ord", o) for o in orders]
+            out["found"] = len(items)
+            if not items:
+                log.warning("Edit for %s: no open orders/positions carry that tag (already closed?)", tag)
+                return out
+            sl = self._norm(info, sig.sl) if sig.sl else 0.0
+            tps = [self._norm(info, t) for t in sig.tps]
+            for i, (kind, it) in enumerate(items):
+                tp = tps[i] if i < len(tps) else (getattr(it, "tp", 0.0) or 0.0)
+                if kind == "pos":
+                    req = {"action": mt5.TRADE_ACTION_SLTP, "position": it.ticket, "symbol": it.symbol,
+                           "sl": sl or (it.sl or 0.0), "tp": tp}
+                else:
+                    req = {"action": getattr(mt5, "TRADE_ACTION_MODIFY", 7), "order": it.ticket, "symbol": it.symbol,
+                           "price": it.price_open, "sl": sl or (it.sl or 0.0), "tp": tp,
+                           "type_time": getattr(it, "type_time", 0), "expiration": getattr(it, "time_expiration", 0)}
+                r = mt5.order_send(req)
+                ok = self._ok(r, pending=True)
+                out["updated" if ok else "failed"] += 1
+                log.info("%s set SL=%s TP=%s on %s #%s [%s] -> %s %s", "OK" if ok else "FAIL", req["sl"], tp,
+                         "position" if kind == "pos" else "order", it.ticket, tag,
+                         r.retcode if r else mt5.last_error(), "" if ok or r is None else getattr(r, "comment", ""))
+            extra = tps[len(items):]
+            if extra:
+                more = Signal(sig.symbol, sig.side, sig.entry, sig.order_kind, sig.sl, extra, sig.entry2)
+                res = self._execute(more, symbol, None, None, tag=tag, force_zone=True)
+                if res:
+                    n_ok = sum(1 for r in res if self._ok(r, pending=sig.order_kind != "MARKET"))
+                    out["opened"] += n_ok
+                    out["failed"] += len(res) - n_ok
+                else:
+                    out["extra_skipped"] = len(extra)
+                    log.warning("Edit for %s: %d extra TP leg(s) not opened (price outside the entry zone or blocked)",
+                                tag, len(extra))
+        return out

@@ -64,6 +64,13 @@ placed, partly placed or rejected (with the broker's reason), when an update (br
 and on errors. Alerts are sent after the order, never before. Set `NOTIFY_CHAT` to send them to another chat.
 It can't tell you if the PC loses power or internet (nothing is running to send it).
 
+## Edited messages
+Some channels post `Sell xauusd 3659-3667` first and edit the TPs and SL into the same message minutes later. The bot
+trades the first version straight away (as written), then watches edits: when the message gains an SL/TPs it sets the SL
+and TP1 on the order it already opened, TP2.. on further orders. TPs that have no order yet are opened as extra orders
+(one `FIXED_LOT` each) only while price is still inside the signal's entry zone; otherwise they are skipped and you are
+told. Typo-only edits and edits of messages the bot never acted on are ignored (unless the edit makes it a valid signal).
+
 ## Management updates
 - `move SL to breakeven` / `set BE` / `break-even` → SL moves to each position's entry price, only if the
   trade is already in profit and the SL isn't already there.

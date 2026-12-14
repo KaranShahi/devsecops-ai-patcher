@@ -4,6 +4,8 @@ import logging
 import time
 
 import notify as fmt
+from collections import OrderedDict
+
 from guards import BoundedSeen, ContentDedup, SignalState
 from signal_parser import Signal, parse_layer, parse_signal, parse_update
 
@@ -16,6 +18,8 @@ class Router:
         self.notify = notify   # async fn(text); alerts go to the user's own Telegram chat
         self.seen = BoundedSeen(5000)
         self.dedup = ContentDedup(cfg.get("dedup_ttl", 120), clock)
+        self.executed = OrderedDict()   # (chat_id, msg_id) -> (tag, Signal) of signals we traded
+        self.acted = OrderedDict()      # (chat_id, msg_id) of updates/layers already acted on
         self.state = SignalState(cfg.get("layer_base_max_age_min", 720) * 60, clock)
 
     async def _run(self, fn, *args):
@@ -43,8 +47,45 @@ class Router:
         age = self.clock() - msg_ts
         if age > c["max_age"] or not self.seen.add_if_new((chat_id, msg_id)):
             return
+        await self._handle(text, chat_id, msg_id, reply_to, age)
+
+    @staticmethod
+    def _remember(d, key, val=True, cap=2000):
+        d[key] = val
+        while len(d) > cap:
+            d.popitem(last=False)
+
+    async def process_edit(self, text, chat_id, msg_id, reply_to, edit_ts):
+        """A channel message was edited. Providers often post 'Sell xauusd 3659-3667' and add the TPs/SL by editing."""
+        c = self.cfg
+        age = self.clock() - edit_ts
+        if age > c["max_age"]:
+            return
+        key = (chat_id, msg_id)
+        rec = self.executed.get(key)
+        if rec is None:
+            if key in self.acted:
+                return                      # an update/layer we already acted on: don't repeat it
+            return await self._handle(text, chat_id, msg_id, reply_to, age)   # edit made it actionable
+        tag, old = rec
+        new = parse_signal(text, c.get("require_sl", True))
+        if not new or new.symbol != old.symbol or new.side != old.side:
+            return
+        if new.sl == old.sl and new.tps == old.tps:
+            return                          # nothing new (e.g. a typo fix)
+        self._remember(self.executed, key, (tag, new))
+        dry = getattr(self.ex, "dry", False)
+        if not tag and not dry:
+            return
+        summary = await self._run(self.ex.complete_trade, tag, new)
+        log.info("Message edited, trade %s completed: %s", tag, summary)
+        await self.alert(fmt.fmt_completed(new, summary, dry))
+
+    async def _handle(self, text, chat_id, msg_id, reply_to, age):
+        c = self.cfg
         lay = parse_layer(text)
         if lay:
+            self._remember(self.acted, (chat_id, msg_id))
             return await self._layer(lay, text, chat_id, reply_to)
         sig = parse_signal(text, c.get("require_sl", True))
         if sig:
@@ -57,6 +98,7 @@ class Router:
             placed = self._placed(results)
             if placed:
                 self.state.record_executed(chat_id, msg_id, sig)
+                self._remember(self.executed, (chat_id, msg_id), (getattr(results, "tag", None), sig))
             else:
                 self.dedup.release(key)   # nothing was placed: a repost may legitimately retry
             log.info("Executed %d order(s) in %.0f ms (message age %.1fs)", placed, (time.perf_counter() - t0) * 1000, age)
@@ -72,6 +114,7 @@ class Router:
                 log.warning("Update %s on %s but no signal executed in the last %s min, ignored",
                             upd.action, symbol, c.get("layer_base_max_age_min", 720))
                 return
+            self._remember(self.acted, (chat_id, msg_id))
             await self._run(self.ex.apply_update, upd, symbol)
             await self.alert(fmt.fmt_update(upd.action, symbol, getattr(self.ex, "dry", False)))
             return

@@ -55,6 +55,16 @@ async def main():
             log.exception("Failed handling message %s", getattr(ev.message, 'id', '?'))
             await router.alert("ERROR while handling a channel message - it may not have been traded. See trades.log.")
 
+    @client.on(events.MessageEdited(chats=cfg["channels"]))
+    async def edit_handler(ev):
+        try:
+            when = ev.message.edit_date or ev.message.date
+            await router.process_edit(ev.raw_text, ev.chat_id, ev.message.id, ev.message.reply_to_msg_id,
+                                      when.timestamp())
+        except Exception:
+            log.exception("Failed handling edit of message %s", getattr(ev.message, "id", "?"))
+            await router.alert("ERROR while handling an edited channel message. See trades.log.")
+
     interactive = cfg["interactive_login"]
     interactive = sys.stdin is not None and sys.stdin.isatty() if interactive == "auto" else interactive == "true"
     await client.connect()
