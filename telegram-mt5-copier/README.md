@@ -30,6 +30,13 @@ one message is logged and skipped rather than stopping the bot.
 - Only positions opened by this tool (magic number) are touched. The target symbol comes from the message,
   else the signal it replies to, else the latest signal. Anything unrecognised is ignored.
 
+## Layering
+`layer buy xauusd 3685, 3680, 3675` (symbol/side optional) places a **limit order at each price**, inheriting
+the SL and TPs of the latest signal on that symbol (or use the ones in the message). Safeguards: needs an earlier
+signal, side must match it, levels beyond the SL are rejected, max `MAX_LAYERS`, each layer risks only
+`LAYER_RISK_PERCENT`, and unfilled layers auto-cancel after `LAYER_EXPIRY_HOURS`. A layer is never executed
+as a market trade.
+
 ## Notes
 - Signal formats vary by provider; edit `signal_parser.py` and add a test in `tests/` for yours.
 - Never commit `.env` or `*.session` (git-ignored) — the session file is full access to your Telegram account.

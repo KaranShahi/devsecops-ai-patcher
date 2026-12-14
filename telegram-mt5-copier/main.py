@@ -8,7 +8,7 @@ from dotenv import load_dotenv
 from telethon import TelegramClient, events
 
 from executor import Executor
-from signal_parser import parse_signal, parse_update
+from signal_parser import Signal, parse_layer, parse_signal, parse_update
 
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s",
@@ -24,6 +24,9 @@ CFG = {
     "slippage": int(os.getenv("MAX_SLIPPAGE_POINTS", 30)),
     "suffix": os.getenv("SYMBOL_SUFFIX", ""),
 }
+LAYER_RISK = float(os.getenv("LAYER_RISK_PERCENT", 0.5))      # risk per layered entry
+MAX_LAYERS = int(os.getenv("MAX_LAYERS", 5))
+LAYER_EXPIRY_H = float(os.getenv("LAYER_EXPIRY_HOURS", 12))  # unfilled layers auto-cancel
 MAX_AGE = int(os.getenv("MAX_SIGNAL_AGE_SEC", 30))
 CHANNELS = [int(c) if c.lstrip("-").isdigit() else c
             for c in os.getenv("TG_CHANNELS", "").split(",") if c.strip()]
@@ -38,6 +41,7 @@ async def main():
     seen = set()
     sym_by_msg = {}   # signal message id -> symbol, so replies like 'close half' find their trade
     last = {"symbol": None}
+    base = {}   # symbol -> latest Signal, so layers can inherit its side / SL / TPs
 
     @client.on(events.NewMessage(chats=CHANNELS))
     async def handler(ev):
@@ -52,9 +56,30 @@ async def main():
             return
         seen.add(ev.message.id)
         loop = asyncio.get_running_loop()
+        lay = parse_layer(ev.raw_text)
+        if lay:
+            symbol = lay.symbol or sym_by_msg.get(ev.message.reply_to_msg_id) or last["symbol"]
+            b = base.get(symbol)
+            if not b:
+                log.warning("Layer message but no earlier signal for %s, ignored", symbol)
+                return
+            side, sl, tps = lay.side or b.side, lay.sl or b.sl, lay.tps or b.tps
+            if side != b.side:
+                log.warning("Layer side %s differs from the open signal (%s), ignored", side, b.side)
+                return
+            prices = lay.prices[:MAX_LAYERS]
+            if sl and any((side == "BUY" and sl >= px) or (side == "SELL" and sl <= px) for px in prices):
+                log.warning("Layer prices %s are beyond the SL %s, ignored", prices, sl)
+                return
+            for px in prices:
+                await loop.run_in_executor(None, lambda px=px: ex.execute(
+                    Signal(symbol, side, px, "LIMIT", sl, tps), LAYER_RISK, LAYER_EXPIRY_H))
+            log.info("Layered %s %s at %s", side, symbol, prices)
+            return
         sig = parse_signal(ev.raw_text)
         if sig:
             sym_by_msg[ev.message.id] = last["symbol"] = sig.symbol
+            base[sig.symbol] = sig
             t0 = time.perf_counter()
             # MT5 calls are blocking; run off the event loop
             await loop.run_in_executor(None, ex.execute, sig)

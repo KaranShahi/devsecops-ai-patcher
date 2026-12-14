@@ -46,3 +46,16 @@ def test_updates_ignore_chatter_and_signals():
     assert parse_update("This is going to be a great week") is None
     assert parse_update("Tp1 hit, nice one") is None
     assert parse_update("buy xauusd 3695-3688 Tp 3700 Sl 3670") is None
+
+
+from signal_parser import parse_layer
+
+
+def test_layer_prices_and_not_a_signal():
+    msg = "Layer buy xauusd 3685, 3680, 3675"
+    l = parse_layer(msg)
+    assert (l.symbol, l.side, l.prices, l.sl) == ("XAUUSD", "BUY", [3685, 3680, 3675], None)
+    assert parse_signal(msg) is None          # must never open a market trade
+    assert parse_layer("layer 3685 3680 sl 3670 tp 3700").sl == 3670
+    assert parse_layer("layer 3685 sl 3670 tp 3700").prices == [3685]
+    assert parse_layer("great week ahead") is None

@@ -22,11 +22,11 @@ class Executor:
                 raise RuntimeError(f"MT5 init failed: {mt5.last_error()}")
             log.info("MT5 connected: %s", mt5.account_info().login)
 
-    def _lot(self, sym_info, entry: float, sl) -> float:
+    def _lot(self, sym_info, entry: float, sl, risk_pct=None) -> float:
         c = self.cfg
         lot = c["fixed_lot"]
         if sl is not None:
-            risk_money = mt5.account_info().balance * c["risk_percent"] / 100
+            risk_money = mt5.account_info().balance * (risk_pct if risk_pct is not None else c["risk_percent"]) / 100
             ticks = abs(entry - sl) / sym_info.trade_tick_size
             loss_per_lot = ticks * sym_info.trade_tick_value
             if loss_per_lot > 0:
@@ -43,7 +43,14 @@ class Executor:
                                   server=os.environ["MT5_SERVER"]):
                 raise RuntimeError(f"MT5 reconnect failed: {mt5.last_error()}")
 
-    def execute(self, sig: Signal) -> list:
+    @staticmethod
+    def _time(sig, expiry_hours):
+        if sig.order_kind != "MARKET" and expiry_hours:
+            import time
+            return {"type_time": mt5.ORDER_TIME_SPECIFIED, "expiration": int(time.time() + expiry_hours * 3600)}
+        return {"type_time": mt5.ORDER_TIME_GTC}
+
+    def execute(self, sig: Signal, risk_pct=None, expiry_hours=None) -> list:
         c = self.cfg
         symbol = sig.symbol + c["suffix"]
         if self.dry:
@@ -71,7 +78,10 @@ class Executor:
             if not (min(ends) - tol <= mkt <= max(ends) + tol):
                 log.warning("Price %s outside signal entry zone %s (+/-%s), skipping", mkt, ends, tol)
                 return []
-        lot = self._lot(info, mkt if sig.order_kind == "MARKET" else price, sig.sl)
+        if sig.order_kind == "LIMIT" and ((buy and price >= tick.ask) or (not buy and price <= tick.bid)):
+            log.warning("Limit %s is not on the passive side of market (%s/%s), skipping", price, tick.bid, tick.ask)
+            return []
+        lot = self._lot(info, mkt if sig.order_kind == "MARKET" else price, sig.sl, risk_pct)
         # one order per TP, volume split evenly; if the lot is too small to give every
         # TP at least volume_min, use only the first TPs rather than oversizing the risk
         tps = sig.tps or [0.0]
@@ -83,7 +93,7 @@ class Executor:
             req = {"action": mt5.TRADE_ACTION_DEAL if sig.order_kind == "MARKET" else mt5.TRADE_ACTION_PENDING,
                    "symbol": symbol, "volume": per, "type": otype, "price": price,
                    "sl": sig.sl or 0.0, "tp": tp, "deviation": c["slippage"], "magic": MAGIC,
-                   "comment": "tg-copier", "type_time": mt5.ORDER_TIME_GTC,
+                   "comment": "tg-copier", **self._time(sig, expiry_hours),
                    "type_filling": mt5.ORDER_FILLING_IOC if sig.order_kind == "MARKET" else mt5.ORDER_FILLING_RETURN}
             r = mt5.order_send(req)
             ok = r is not None and r.retcode == mt5.TRADE_RETCODE_DONE

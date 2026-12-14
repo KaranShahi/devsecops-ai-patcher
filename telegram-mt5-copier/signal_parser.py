@@ -45,6 +45,8 @@ def parse_signal(text: str) -> Optional[Signal]:
     if not text:
         return None
     t = text.upper()
+    if re.search(r"\bLAYER", t):
+        return None  # layering messages are handled by parse_layer, never as a market signal
     side_m = re.search(r"\b(BUY|SELL)(?:\s+(LIMIT|STOP))?\b", t)
     symbol = _find_symbol(t)
     if not side_m or not symbol:
@@ -102,3 +104,31 @@ def parse_update(text: str) -> Optional[Update]:
     if re.search(r"BREAK\s*-?\s*EVEN|\bBE\b", t) and re.search(r"\b(?:SL|STOP|MOVE|SET|SECURE)", t):
         return Update("BREAKEVEN", symbol)
     return None
+
+
+@dataclass
+class Layer:
+    symbol: Optional[str]
+    side: Optional[str]            # None => inherit from the latest signal
+    prices: List[float]
+    sl: Optional[float] = None     # None => inherit from the latest signal
+    tps: List[float] = field(default_factory=list)
+
+
+def parse_layer(text: str) -> Optional[Layer]:
+    """'layer buy xauusd 3685, 3680, 3675' -> extra entries at those prices."""
+    if not text:
+        return None
+    t = text.upper()
+    if not re.search(r"\bLAYER", t):
+        return None
+    sl_m = re.search(r"\b(?:SL|STOP\s*LOSS)\s*[:=@]?\s*" + NUM, t)
+    tps = [_f(a or b) for a, b in re.findall(
+        r"\bTP\s*(?:\d\s*)?[:=@]\s*" + NUM + r"|\bTP\d?\s+" + NUM, t)]
+    body = re.sub(r"\b(?:SL|STOP\s*LOSS|TP\d?)\s*[:=@]?\s*" + NUM, " ", t)
+    prices = [_f(x) for x in re.findall(r"(?<![\d.])(\d{3,}(?:[.,]\d+)?|\d+[.,]\d+)(?![\d])", body)]
+    if not prices:
+        return None
+    side_m = re.search(r"\b(BUY|SELL)\b", t)
+    return Layer(_find_symbol(t), side_m.group(1) if side_m else None, prices,
+                 _f(sl_m.group(1)) if sl_m else None, tps)
