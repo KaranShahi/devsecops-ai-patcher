@@ -15,10 +15,11 @@ NUM = r"(\d+(?:[.,]\d+)?)"
 class Signal:
     symbol: str
     side: str                     # BUY | SELL
-    entry: Optional[float] = None  # None => market
+    entry: Optional[float] = None  # None => market; for a range, the first number
     order_kind: str = "MARKET"    # MARKET | LIMIT | STOP
     sl: Optional[float] = None
     tps: List[float] = field(default_factory=list)
+    entry2: Optional[float] = None  # other end of an entry range, e.g. 3695-3688
 
 
 def _f(s: str) -> float:
@@ -29,6 +30,8 @@ def _find_symbol(text: str) -> Optional[str]:
     up = text.upper()
     for tok in re.findall(r"[A-Z0-9]{3,10}", up):
         if tok in FOREX:
+            return tok
+        if tok in set(ALIASES.values()):
             return tok
         if tok in ALIASES:
             return ALIASES[tok]
@@ -52,19 +55,25 @@ def parse_signal(text: str) -> Optional[Signal]:
     entry = None
     m = re.search(r"(?:BUY|SELL)(?:\s+(?:LIMIT|STOP))?\s*(?:[A-Z]{3,10})?\s*(?:@|AT|NOW)?\s*" + NUM, t) \
         or re.search(r"(?:ENTRY|PRICE|@)\s*[:=]?\s*" + NUM, t)
+    entry2 = None
     if m:
         entry = _f(m.group(1))
+        r = re.match(r"\s*(?:-|–|TO)\s*" + NUM, t[m.end():])
+        if r:
+            entry2 = _f(r.group(1))
     sl_m = re.search(r"\b(?:SL|STOP\s*LOSS|STOPLOSS)\s*[:=@]?\s*" + NUM, t)
     sl = _f(sl_m.group(1)) if sl_m else None
-    tps = [_f(x) for x in re.findall(r"\bTP\s*\d?\s*[:=@]?\s*" + NUM, t)]
-    tps += [_f(x) for x in re.findall(r"TAKE\s*PROFIT\s*\d?\s*[:=@]?\s*" + NUM, t)]
+    tps = [_f(a or b) for a, b in re.findall(
+        r"\b(?:TP|TAKE\s*PROFIT)\s*(?:\d\s*)?[:=@]\s*" + NUM + r"|\b(?:TP|TAKE\s*PROFIT)\d?\s+" + NUM, t)]
 
     if entry is None and kind != "MARKET":
         return None  # pending order without a price is unusable
     # sanity: SL/TP must be on the correct side of entry (when entry known)
-    if entry is not None and sl is not None:
-        if (side == "BUY" and sl >= entry) or (side == "SELL" and sl <= entry):
+    if entry is not None:
+        ends = [entry] + ([entry2] if entry2 is not None else [])
+        lo, hi = min(ends), max(ends)  # BUY: SL below lowest entry, TPs above highest; SELL mirrored
+        if sl is not None and ((side == "BUY" and sl >= lo) or (side == "SELL" and sl <= hi)):
             return None
-        if any((side == "BUY" and tp <= entry) or (side == "SELL" and tp >= entry) for tp in tps):
+        if any((side == "BUY" and tp <= hi) or (side == "SELL" and tp >= lo) for tp in tps):
             return None
-    return Signal(symbol, side, entry, kind, sl, tps)
+    return Signal(symbol, side, entry, kind, sl, tps, entry2=entry2)

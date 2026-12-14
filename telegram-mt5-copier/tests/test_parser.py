@@ -20,3 +20,10 @@ def test_rejects_wrong_side_sl():
 def test_ignores_chatter():
     assert parse_signal("Good morning team, big week ahead!") is None
     assert parse_signal("EURUSD looks bullish today") is None
+
+
+def test_range_entry_six_tps():
+    s = parse_signal("buy xauusd 3695-3688\n\nTp 3700\nTp 3706\nTp 3719\nTp 3734\nTp 3750\nTp 3770\n\nSl 3670")
+    assert (s.symbol, s.side, s.order_kind) == ("XAUUSD", "BUY", "MARKET")
+    assert (s.entry, s.entry2, s.sl) == (3695, 3688, 3670)
+    assert s.tps == [3700, 3706, 3719, 3734, 3750, 3770]

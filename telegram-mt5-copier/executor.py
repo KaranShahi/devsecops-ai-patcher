@@ -55,13 +55,18 @@ class Executor:
         otype = kinds[(sig.side, sig.order_kind)]
         price = mkt if sig.order_kind == "MARKET" else sig.entry
         if sig.order_kind == "MARKET" and sig.entry is not None:
-            if abs(mkt - sig.entry) > c["slippage"] * info.point:
-                log.warning("Price %s too far from signal entry %s, skipping", mkt, sig.entry)
+            ends = [sig.entry] + ([sig.entry2] if sig.entry2 is not None else [])
+            tol = c["slippage"] * info.point
+            if not (min(ends) - tol <= mkt <= max(ends) + tol):
+                log.warning("Price %s outside signal entry zone %s (+/-%s), skipping", mkt, ends, tol)
                 return []
-        lot = self._lot(info, price, sig.sl)
-        # one order per TP, volume split evenly (or a single order with no TP)
+        lot = self._lot(info, mkt if sig.order_kind == "MARKET" else price, sig.sl)
+        # one order per TP, volume split evenly; if the lot is too small to give every
+        # TP at least volume_min, use only the first TPs rather than oversizing the risk
         tps = sig.tps or [0.0]
-        per = max(info.volume_min, round(int(lot / len(tps) / info.volume_step) * info.volume_step, 2))
+        n = max(1, min(len(tps), int(round(lot / info.volume_min))))
+        tps = tps[:n]
+        per = round(int(lot / n / info.volume_step) * info.volume_step, 2) or info.volume_min
         results = []
         for tp in tps:
             req = {"action": mt5.TRADE_ACTION_DEAL if sig.order_kind == "MARKET" else mt5.TRADE_ACTION_PENDING,
