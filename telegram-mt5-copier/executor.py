@@ -192,16 +192,16 @@ class Executor:
         return r.retcode in codes
 
     # ---- new signals -------------------------------------------------------------------------
-    def execute(self, sig: Signal, risk_pct=None, expiry_hours=None) -> list:
+    def execute(self, sig: Signal, risk_pct=None, expiry_hours=None, force_passive=False) -> list:
         c = self.cfg
         symbol = sig.symbol + c["suffix"]
         if self.dry:
             log.info("[DRY RUN] %s", sig)
             return [DRY_RESULT]
         with self._lock:
-            return self._execute(sig, symbol, risk_pct, expiry_hours)
+            return self._execute(sig, symbol, risk_pct, expiry_hours, force_passive=force_passive)
 
-    def _execute(self, sig, symbol, risk_pct, expiry_hours, tag=None, force_zone=False) -> list:
+    def _execute(self, sig, symbol, risk_pct, expiry_hours, tag=None, force_zone=False, force_passive=False) -> list:
         c = self.cfg
         exact = bool(c.get("copy_exact"))   # send what the signal says; the broker decides what is valid
         self._ensure_connected()
@@ -231,7 +231,7 @@ class Executor:
             if not (min(ends) - tol <= mkt <= max(ends) + tol):
                 log.warning("Price %s outside signal entry zone %s (+/-%s), skipping", mkt, ends, tol)
                 return []
-        if not exact and sig.order_kind == "LIMIT" and ((buy and price >= tick.ask) or (not buy and price <= tick.bid)):
+        if (not exact or force_passive) and sig.order_kind == "LIMIT" and ((buy and price >= tick.ask) or (not buy and price <= tick.bid)):
             log.warning("Limit %s is not on the passive side of market (%s/%s), skipping", price, tick.bid, tick.ask)
             return []
         if not exact and sig.order_kind == "STOP" and ((buy and price <= tick.ask) or (not buy and price >= tick.bid)):

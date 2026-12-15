@@ -88,6 +88,13 @@ told. Typo-only edits and edits of messages the bot never acted on are ignored (
   else the signal it replies to, else the latest signal. Anything unrecognised is ignored.
 
 ## Layering
+**`layer sensibly please lads`** (a layer message with no prices) spreads `LAYER_COUNT` (default 5) limit entries evenly
+across the entry zone of the latest signal (e.g. `Sell xauusd 3659-3667` -> 3659, 3661, 3663, 3665, 3667), using that
+signal's SL and TPs. Layers the market has already passed are skipped ("you don't need to fill every layer"). Each layer is
+its own entry, so `close worst` can close the one furthest in loss. Long messages that merely *talk about* layering
+(lessons/explanations), "don't layer", and prices nowhere near the trade are ignored.
+
+**Explicit prices:**
 `layer buy xauusd 3685, 3680, 3675` (symbol/side optional) places a **limit order at each price**, inheriting
 the SL and TPs of the latest signal on that symbol (or use the ones in the message). Safeguards: needs an earlier
 signal, side must match it, levels beyond the SL are rejected, max `MAX_LAYERS`, each layer risks only

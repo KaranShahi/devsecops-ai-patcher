@@ -48,6 +48,7 @@ def load_config(env=None) -> dict:
         "entry_tol": _num(env, "ENTRY_TOLERANCE_POINTS", 100),
         "max_risk_multiple": _num(env, "MAX_RISK_MULTIPLE", 2),
         "suffix": (env.get("SYMBOL_SUFFIX") or "").strip(),
+        "layer_count": max(2, _num(env, "LAYER_COUNT", 5, int)),   # entries when a "layer" message has no prices
         "layer_risk": _num(env, "LAYER_RISK_PERCENT", 0.5),
         "max_layers": _num(env, "MAX_LAYERS", 5, int),
         "layer_expiry_h": _num(env, "LAYER_EXPIRY_HOURS", 12),

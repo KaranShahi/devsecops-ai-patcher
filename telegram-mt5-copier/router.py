@@ -1,5 +1,6 @@
 """Message -> action routing, independent of Telethon so it can be tested with fakes."""
 import asyncio
+import functools
 import logging
 import time
 
@@ -132,7 +133,21 @@ class Router:
         if side != b.side:
             log.warning("Layer side %s differs from the open signal (%s), ignored", side, b.side)
             return
-        prices = lay.prices[:c["max_layers"]]
+        zone = not lay.prices
+        if zone:
+            # "layer sensibly please lads": spread entries evenly across the latest signal's entry zone
+            if b.entry is None or b.entry2 is None or b.entry == b.entry2:
+                log.warning("Layer message with no prices, but the last %s signal has no entry zone to layer across", symbol)
+                return
+            lo, hi, n = min(b.entry, b.entry2), max(b.entry, b.entry2), max(2, c.get("layer_count", 5))
+            prices = [round(lo + (hi - lo) * i / (n - 1), 6) for i in range(n)]
+        else:
+            prices = lay.prices[:c["max_layers"]]
+            if b.entry:   # drop junk numbers (0.02 lots, pips...) that are nowhere near this trade's price
+                prices = [p for p in prices if abs(p - b.entry) <= 0.05 * b.entry]
+            if not prices:
+                log.warning("Layer prices %s are not near the %s signal's price, ignored", lay.prices, symbol)
+                return
         if not c.get("copy_exact") and sl and any((side == "BUY" and sl >= px) or (side == "SELL" and sl <= px) for px in prices):
             log.warning("Layer prices %s are beyond the SL %s, ignored", prices, sl)
             return
@@ -142,7 +157,8 @@ class Router:
             return
         ok = 0
         for px in prices:
-            res = await self._run(self.ex.execute, Signal(symbol, side, px, "LIMIT", sl, tps),
+            fn = functools.partial(self.ex.execute, force_passive=True) if zone else self.ex.execute
+            res = await self._run(fn, Signal(symbol, side, px, "LIMIT", sl, tps),
                                   c["layer_risk"], c["layer_expiry_h"])
             ok += 1 if self._placed(res) else 0
         if ok:

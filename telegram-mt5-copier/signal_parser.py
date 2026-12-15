@@ -213,12 +213,16 @@ def parse_layer(text: str) -> Optional[Layer]:
     t = text.upper()
     if not re.search(r"\bLAYER", t):
         return None
+    # A layer *instruction* is short. Long messages that merely talk about layering (lessons, explanations) are not.
+    if len(text) > 250 or re.search(r"\b(?:DON'?T|DONT|DO NOT|NEVER|NO MORE|NO NEED|NO LAYER|NOT LAYER|STOP LAYER|WITHOUT LAYER)", t.replace("\u2019", "'")):
+        return None
     t = _normalise(text)
     sl, tps = _parse_sl(t), _parse_tps(t)
     body = re.sub(r"\b(?:SL|TP\d?)\s*[:=@]?\s*" + NUMLIST, " ", t)
     prices = [_f(x) for x in re.findall(r"(?<![\d.])(\d{3,}(?:[.,]\d+)?|\d+[.,]\d+)(?![\d])", body)]
-    if not prices:
+    if len(prices) > 12:
         return None
+    # no prices ("layer sensibly please lads") => the router layers across the latest signal's zone
     side_m = re.search(r"\b(BUY|SELL)\b", t)
     return Layer(_find_symbol(t), side_m.group(1) if side_m else None, prices,
                  sl, tps)
